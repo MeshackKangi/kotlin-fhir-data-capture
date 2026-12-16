@@ -206,6 +206,82 @@ CompositionLocalProvider(
 Without these hooks, external value sets resolve to no options and x-fhir-query expressions fail.
 See the [conformance](docs/conformance.md) doc for which features depend on which resolver.
 
+### Adding the barcode widget
+
+The barcode widget uses an item control code that HL7 does not define, so it is a separate module
+and not part of the core library. Apps that do not use it do not get its dependencies.
+
+`contrib/barcode` renders items with the `barcode` item control code as a barcode scanner and stores
+the scanned text as a string answer. Add it next to the core library, with the same version:
+
+```kotlin
+implementation("dev.ohs.fhir:fhir-data-capture-contrib-barcode:<version>")
+```
+
+Then register its matcher:
+
+```kotlin
+Questionnaire(
+    questionnaireJson = myQuestionnaireJson,
+    matchersProvider = object : QuestionnaireItemViewFactoryMatchersProvider {
+        override fun get() = listOf(BarcodeItemViewFactoryMatcher)
+    },
+    onSubmit = { getResponse -> /* handle submit as above */ },
+    onCancel = { /* handle cancel as above */ },
+)
+```
+
+- **Android**: the module adds the `CAMERA` permission to the app's manifest.
+- **iOS**: the app must set `NSCameraUsageDescription` in its `Info.plist`.
+- **JVM**: the scanner brings in OpenCV's native libraries for every desktop platform, about 400 MB.
+
+### Adding the signature pad
+
+`contrib/widgets` holds light widgets whose item control codes HL7 does not define. It has one
+widget so far, a pad to draw a signature on. It needs no permissions or platform setup. Add it next
+to the core library, with the same version:
+
+```kotlin
+implementation("dev.ohs.fhir:fhir-data-capture-contrib-widgets:<version>")
+```
+
+In the questionnaire, use an `attachment` item with the `signature` item control code from Aidbox:
+
+```json
+{
+  "linkId": "signature",
+  "type": "attachment",
+  "text": "Signature of the patient",
+  "required": true,
+  "extension": [
+    {
+      "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
+      "valueCodeableConcept": {
+        "coding": [
+          {
+            "system": "http://aidbox.io/questionnaire-itemControl",
+            "code": "signature"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Then register `SignatureItemViewFactoryMatcher` the same way as the barcode matcher above. Without
+it, the item shows the file picker.
+
+The answer is an `Attachment` with the drawing as a PNG image in `data`, `image/png` as the
+`contentType`, `Signature` as the `title`, and the time it was saved as `creation`. It is saved each
+time the finger lifts. Done only locks the pad, and a saved signature opens locked.
+
+- `required` and `readOnly` work as for other items.
+- Do not set `repeats`. The pad keeps one signature, and saving it replaces all answers to the item.
+- The `mimeType` and `maxSize` extensions have no effect on the pad.
+- The widget does not record who signed, and it does not support the
+  `questionnaire-signatureRequired` extension.
+
 ### Validating a QuestionnaireResponse
 
 The `Questionnaire` composable validates answers as the user fills the form and on submit. To
@@ -371,6 +447,9 @@ CI task:
 | **Android**               | `:datacapture:testAndroidHostTest`          | `ubuntu-latest` | `commonTest`            | Runs host unit tests on JVM                                                                                                                                                 |
 | **iOS (Simulator)**       | `:datacapture:iosSimulatorArm64Test`        | `macos-latest`  | `commonTest`            | Runs in simulator environment                                                                                                                                               |
 | **iOS Release Framework** | `:datacapture:linkReleaseFrameworkIosArm64` | `macos-latest`  | N/A                     | Build-only regression check (no test source sets) guarding against the Kotlin/Native LTO OOM in [#35](https://github.com/ohs-foundation/kotlin-fhir-data-capture/issues/35) |
+
+The JVM, Wasm, JS, Android, and iOS Simulator jobs also run the same test task for
+`:contrib:barcode` and `:contrib:widgets`.
 
 #### Running tests locally
 
